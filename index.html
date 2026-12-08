@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeGuard — проверка безопасности кода</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#17191c; --panel:#1f2226; --panel-2:#272b30; --line:#343a40;
+  --text:#e4e8ec; --muted:#8d97a1;
+  --green:#39ff88; --green-dim:rgba(57,255,136,.14);
+  --red:#ff3d57; --red-dim:rgba(255,61,87,.14);
+  --amber:#ffb938; --amber-dim:rgba(255,185,56,.14);
+  --blue:#5cc8ff; --blue-dim:rgba(92,200,255,.14);
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --sans:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.55;min-height:100vh;
+  background-image:radial-gradient(circle at 1px 1px,rgba(255,255,255,.045) 1px,transparent 0);background-size:26px 26px}
+main{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+
+header{display:flex;align-items:center;gap:14px;margin-bottom:36px}
+.logo{width:44px;height:44px;flex:none}
+h1{font-size:1.7rem;margin:0;letter-spacing:-.01em}
+header p{margin:2px 0 0;color:var(--muted);font-size:.95rem}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+#drop{border:1.5px dashed var(--line);border-radius:8px;padding:26px 16px;text-align:center;cursor:pointer;
+  transition:border-color .2s,background .2s;color:var(--muted)}
+#drop:hover,#drop.over{border-color:var(--green);background:var(--green-dim);color:var(--text)}
+#drop strong{color:var(--green);font-weight:500}
+#drop small{display:block;margin-top:4px;font-size:.82rem}
+#fileChip{display:none;margin-top:12px;font-family:var(--mono);font-size:.82rem;color:var(--green)}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.85rem;margin:16px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+
+.editor{position:relative;border-radius:8px;overflow:hidden}
+textarea{width:100%;min-height:240px;resize:vertical;background:#121417;color:var(--text);border:1px solid var(--line);
+  border-radius:8px;padding:14px;font:400 .85rem/1.6 var(--mono);display:block}
+textarea:focus{border-color:var(--green);outline:none}
+.sweep{position:absolute;left:0;right:0;top:0;height:70px;pointer-events:none;opacity:0;
+  background:linear-gradient(180deg,transparent,rgba(57,255,136,.28),transparent);border-bottom:1px solid var(--green)}
+.scanning .sweep{opacity:1;animation:sweep 1.6s ease-in-out infinite alternate}
+@keyframes sweep{from{transform:translateY(-70px)}to{transform:translateY(300px)}}
+
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:14px}
+.meta{font:.8rem var(--mono);color:var(--muted)}
+.meta.bad{color:var(--red)}
+.ext{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted)}
+select{background:#121417;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:.82rem var(--mono)}
+
+.btn{font:500 1rem var(--sans);border:0;border-radius:8px;padding:14px 22px;cursor:pointer;color:#06210f;background:var(--green);
+  transition:transform .12s,box-shadow .2s;position:relative;overflow:hidden}
+.btn:hover:not(:disabled){box-shadow:0 0 22px rgba(57,255,136,.45)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{cursor:progress}
+.btn.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+  transform:translateX(-100%);animation:shine 1.1s linear infinite}
+@keyframes shine{to{transform:translateX(100%)}}
+.btn-main{width:100%;margin-top:16px;font-size:1.05rem}
+.btn-ghost{background:transparent;color:var(--text);border:1px solid var(--line);padding:9px 14px;font-size:.88rem}
+.btn-ghost:hover{border-color:var(--green);color:var(--green);box-shadow:none}
+.btn-red{background:var(--red);color:#2b0309}
+
+#error{display:none;margin-top:16px;padding:12px 14px;border:1px solid var(--red);background:var(--red-dim);border-radius:8px;color:#ffb3bd;font-size:.92rem}
+
+#results{display:none;margin-top:36px}
+.summary{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.gauge{position:relative;width:150px;height:150px;flex:none}
+.gauge svg{transform:rotate(-90deg)}
+.gauge circle{fill:none;stroke-width:11}
+.gauge .track{stroke:var(--panel-2)}
+.gauge .bar{stroke-linecap:round;transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1),stroke .3s}
+.gauge .num{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font:700 2.4rem var(--sans)}
+.gauge .num small{font:400 .75rem var(--sans);color:var(--muted)}
+.verdict h2{margin:0 0 4px;font-size:1.3rem}
+.verdict p{margin:0;color:var(--muted)}
+.counts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.pill{font:600 .78rem var(--mono);padding:3px 9px;border-radius:99px}
+.pill.High{background:var(--red-dim);color:var(--red)}
+.pill.Medium{background:var(--amber-dim);color:var(--amber)}
+.pill.Low{background:var(--blue-dim);color:var(--blue)}
+
+h3{margin:34px 0 12px;font-size:1.05rem}
+.issue{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:8px;padding:14px 16px;margin-bottom:10px}
+.issue.High{border-left-color:var(--red)} .issue.Medium{border-left-color:var(--amber)}
+.issue-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.issue-head b{font-weight:500}
+.issue p{margin:0;color:var(--muted);font-size:.93rem}
+.clean{padding:18px;border:1px solid var(--green);background:var(--green-dim);border-radius:8px;color:var(--green)}
+
+.codebar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.codebar h3{margin:0}
+.actions{display:flex;gap:8px}
+pre{margin:0;background:#121417;border:1px solid var(--line);border-radius:8px;padding:14px;max-height:520px;overflow:auto;
+  font:400 .82rem/1.6 var(--mono);white-space:pre;tab-size:2}
+footer{margin-top:50px;text-align:center;color:var(--muted);font-size:.8rem}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M24 4 7 11v13c0 10 7 17 17 20 10-3 17-10 17-20V11z" fill="none" stroke="#39ff88" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="m16 24 6 6 11-12" fill="none" stroke="#39ff88" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <h1>VibeGuard</h1>
+      <p>Найдёт дыры в вашем коде и вернёт исправленную версию.</p>
+    </div>
+  </header>
+
+  <section class="panel" id="inputPanel">
+    <div id="drop" tabindex="0" role="button" aria-label="Выбрать файл">
+      <strong>Перетащите файл сюда</strong> или нажмите для выбора
+      <small>.html, .js, .py, .css — до 500 КБ</small>
+    </div>
+    <input type="file" id="file" accept=".html,.js,.py,.css" hidden>
+    <div id="fileChip"></div>
+
+    <div class="or">или вставьте код вручную</div>
+
+    <div class="editor" id="editor">
+      <textarea id="code" spellcheck="false" placeholder="// Вставьте код здесь..." aria-label="Код для проверки"></textarea>
+      <div class="sweep"></div>
+    </div>
+
+    <div class="row">
+      <span class="meta" id="counter">0 / 50 000 символов</span>
+      <label class="ext">Тип файла
+        <select id="ext"><option>html</option><option>js</option><option>py</option><option>css</option></select>
+      </label>
+    </div>
+
+    <button class="btn btn-main" id="scanBtn">Сканировать и исправить код</button>
+    <div id="error" role="alert"></div>
+  </section>
+
+  <section id="results" aria-live="polite">
+    <div class="panel summary">
+      <div class="gauge">
+        <svg width="150" height="150" viewBox="0 0 150 150">
+          <circle class="track" cx="75" cy="75" r="64"/>
+          <circle class="bar" id="bar" cx="75" cy="75" r="64" stroke-dasharray="402.1" stroke-dashoffset="402.1"/>
+        </svg>
+        <div class="num"><span id="scoreNum">0</span><small>из 100</small></div>
+      </div>
+      <div class="verdict">
+        <h2 id="verdict"></h2>
+        <p id="verdictSub"></p>
+        <div class="counts" id="counts"></div>
+      </div>
+    </div>
+
+    <h3>Найденные проблемы</h3>
+    <div id="issues"></div>
+
+    <div class="codebar">
+      <h3>Исправленный код</h3>
+      <div class="actions">
+        <button class="btn btn-ghost" id="copyBtn">Скопировать код</button>
+        <button class="btn btn-ghost" id="dlBtn">Скачать исправленный файл</button>
+      </div>
+    </div>
+    <pre><code id="fixed"></code></pre>
+  </section>
+
+  <footer>VibeGuard — ИИ-аудит не заменяет ручную проверку. Не вставляйте реальные секреты.</footer>
+</main>
+
+<script>
+(function(){
+  var MAX_CHARS = 50000, MAX_BYTES = 500 * 1024, EXTS = ["html","js","py","css"];
+  var $ = function(id){ return document.getElementById(id); };
+  var code = $("code"), ext = $("ext"), drop = $("drop"), fileInput = $("file"),
+      scanBtn = $("scanBtn"), errBox = $("error"), counter = $("counter"), chip = $("fileChip");
+  var baseName = "code", fixedCode = "", currentExt = "html", timer = null;
+
+  function showError(msg){ errBox.textContent = msg; errBox.style.display = "block"; }
+  function clearError(){ errBox.style.display = "none"; }
+
+  function updateCounter(){
+    var n = code.value.length;
+    counter.textContent = n.toLocaleString("ru-RU") + " / 50 000 символов";
+    counter.classList.toggle("bad", n > MAX_CHARS);
+  }
+  code.addEventListener("input", function(){
+    updateCounter();
+    if (!chip.dataset.locked) { ext.value = guessExt(code.value); }
+  });
+
+  function guessExt(t){
+    if (/<\/?(html|div|script|body|head|span)\b/i.test(t)) return "html";
+    if (/^\s*(def |import |from \w+ import|class \w+.*:)/m.test(t) && !/[;{]\s*$/m.test(t)) return "py";
+    if (/[.#][\w-]+\s*\{[^}]*:[^}]*\}/.test(t) && !/\b(function|const|let|var)\b/.test(t)) return "css";
+    return "js";
+  }
+
+  /* ---- файл ---- */
+  function loadFile(f){
+    clearError();
+    if (!f) return;
+    var e = (f.name.split(".").pop() || "").toLowerCase();
+    if (EXTS.indexOf(e) === -1) return showError("Поддерживаются только файлы .html, .js, .py и .css.");
+    if (f.size > MAX_BYTES) return showError("Файл больше 500 КБ. Загрузите файл поменьше.");
+    var r = new FileReader();
+    r.onload = function(){
+      code.value = String(r.result);
+      ext.value = e;
+      baseName = f.name.replace(/\.[^.]+$/, "") || "code";
+      chip.dataset.locked = "1";
+      chip.style.display = "block";
+      chip.textContent = "Загружен: " + f.name + " (" + (f.size / 1024).toFixed(1) + " КБ)";
+      updateCounter();
+      if (code.value.length > MAX_CHARS) showError("В файле больше 50 000 символов — сканер принимает меньше.");
+    };
+    r.onerror = function(){ showError("Не удалось прочитать файл."); };
+    r.readAsText(f);
+  }
+  drop.addEventListener("click", function(){ fileInput.click(); });
+  drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+  fileInput.addEventListener("change", function(){ loadFile(fileInput.files[0]); fileInput.value = ""; });
+  ["dragenter","dragover"].forEach(function(t){ drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave","drop"].forEach(function(t){ drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function(e){ loadFile(e.dataTransfer.files[0]); });
+
+  /* ---- состояние загрузки ---- */
+  var steps = ["Читаю код…","Ищу утечки ключей…","Проверяю XSS и инъекции…","Ищу логические баги…","Собираю исправленную версию…"];
+  function setLoading(on){
+    scanBtn.disabled = on;
+    scanBtn.classList.toggle("loading", on);
+    $("editor").classList.toggle("scanning", on);
+    clearInterval(timer);
+    if (on) {
+      var i = 0; scanBtn.textContent = steps[0];
+      timer = setInterval(function(){ i = (i + 1) % steps.length; scanBtn.textContent = steps[i]; }, 2200);
+    } else scanBtn.textContent = "Сканировать и исправить код";
+  }
+
+  /* ---- скан ---- */
+  scanBtn.addEventListener("click", async function(){
+    clearError();
+    var text = code.value;
+    if (!text.trim()) return showError("Вставьте код или загрузите файл.");
+    if (text.length > MAX_CHARS) return showError("Код длиннее 50 000 символов. Сократите его.");
+    currentExt = ext.value;
+    var filename = baseName + "." + currentExt;
+    setLoading(true);
+    try {
+      var res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: text, filename: filename })
+      });
+      var data = await res.json().catch(function(){ return null; });
+      if (!res.ok || !data) throw new Error((data && data.error) || "Сервер вернул ошибку (" + res.status + ").");
+      render(data);
+    } catch (e) {
+      showError(e.message || "Не удалось связаться с сервером.");
+    } finally { setLoading(false); }
+  });
+
+  /* ---- вывод результата (только textContent — без innerHTML) ---- */
+  function el(tag, cls, txt){ var n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; }
+
+  function render(d){
+    var score = Math.max(0, Math.min(100, Number(d.score) || 0));
+    var color = score >= 80 ? "#39ff88" : score >= 50 ? "#ffb938" : "#ff3d57";
+    var bar = $("bar");
+    bar.style.stroke = color;
+    $("scoreNum").style.color = color;
+    $("results").style.display = "block";
+    bar.style.strokeDashoffset = 402.1;
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ bar.style.strokeDashoffset = 402.1 * (1 - score / 100); }); });
+    var from = 0, t0 = performance.now();
+    (function tick(t){
+      var p = Math.min(1, (t - t0) / 1100);
+      $("scoreNum").textContent = Math.round(from + (score - from) * p);
+      if (p < 1) requestAnimationFrame(tick);
+    })(t0);
+
+    var issues = Array.isArray(d.issues) ? d.issues : [];
+    $("verdict").textContent = score >= 80 ? "Код выглядит безопасно" : score >= 50 ? "Есть заметные риски" : "Код опасно публиковать";
+    $("verdictSub").textContent = issues.length ? "Найдено проблем: " + issues.length : "Серьёзных проблем не найдено";
+
+    var counts = $("counts"); counts.textContent = "";
+    ["High","Medium","Low"].forEach(function(s){
+      var n = issues.filter(function(i){ return i.severity === s; }).length;
+      if (n) counts.appendChild(el("span", "pill " + s, s + ": " + n));
+    });
+
+    var list = $("issues"); list.textContent = "";
+    if (!issues.length) list.appendChild(el("div", "clean", "Уязвимостей не обнаружено. Всё равно перепроверьте код перед публикацией."));
+    var order = { High: 0, Medium: 1, Low: 2 };
+    issues.slice().sort(function(a,b){ return (order[a.severity] || 3) - (order[b.severity] || 3); }).forEach(function(i){
+      var card = el("div", "issue " + i.severity);
+      var head = el("div", "issue-head");
+      head.appendChild(el("span", "pill " + i.severity, i.severity));
+      head.appendChild(el("b", null, i.title));
+      card.appendChild(head);
+      card.appendChild(el("p", null, i.description));
+      list.appendChild(card);
+    });
+
+    fixedCode = typeof d.fixed_code === "string" ? d.fixed_code : "";
+    $("fixed").textContent = fixedCode;
+    $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  /* ---- копирование и скачивание ---- */
+  $("copyBtn").addEventListener("click", async function(){
+    var b = this;
+    try { await navigator.clipboard.writeText(fixedCode); }
+    catch (e) {
+      var ta = document.createElement("textarea"); ta.value = fixedCode; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    b.textContent = "Скопировано"; setTimeout(function(){ b.textContent = "Скопировать код"; }, 1600);
+  });
+  $("dlBtn").addEventListener("click", function(){
+    var blob = new Blob([fixedCode], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = baseName + "-fixed." + currentExt;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  updateCounter();
+})();
+</script>
+</body>
+</html>
